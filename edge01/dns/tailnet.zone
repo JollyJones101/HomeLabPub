@@ -1,0 +1,23 @@
+; View 'tailnet' (clients 100.64.0.0/10): Tailscale IPs. Web names -> edge01 (Traefik), mc -> game01.
+; No $ORIGIN: the same file serves home.arpa and jollyhome.party (origin set in the Corefile, ADR-0008).
+$TTL 300
+; Bump the serial on every change: CoreDNS reloads the zone when the serial changes.
+@        IN SOA  ns hostmaster ( 2026120802 3600 600 86400 60 )
+@        IN NS   ns
+@        IN A    <ts-edge01>   ; bare domain: Traefik redirects to auth (apex.yml)
+ns       IN A    <ts-edge01>
+edge01   IN A    <ts-edge01>
+media01  IN A    <ts-media01>
+game01   IN A    <ts-game01>
+pve      IN A    <ts-pve>
+jellyfin IN A    <ts-edge01>
+auth     IN A    <ts-edge01>
+admin    IN A    <ts-edge01>
+join     IN A    <ts-edge01>
+map      IN A    <ts-edge01>
+requests IN A    <ts-edge01>
+radarr   IN A    <ts-edge01>
+sonarr   IN A    <ts-edge01>
+prowlarr IN A    <ts-edge01>
+torrent  IN A    <ts-edge01>
+mc       IN A    <ts-game01>

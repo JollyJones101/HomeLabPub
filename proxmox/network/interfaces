@@ -1,0 +1,25 @@
+# /etc/network/interfaces — Proxmox host (ADR-0006, chunk 01B)
+# vmbr0 = outer network (DHCP, wherever the laptop is plugged in)
+# vmbr1 = internal lab network, no physical port; host is the gateway for the VMs
+#
+# Note: editing networking in the Proxmox web UI rewrites this file. Re-check it against Git after.
+
+auto lo
+iface lo inet loopback
+
+iface nic0 inet manual
+
+auto vmbr0
+iface vmbr0 inet dhcp
+        bridge-ports nic0
+        bridge-stp off
+        bridge-fd 0
+
+auto vmbr1
+iface vmbr1 inet static
+        address 10.27.0.1/24
+        bridge-ports none
+        bridge-stp off
+        bridge-fd 0
+
+source /etc/network/interfaces.d/*

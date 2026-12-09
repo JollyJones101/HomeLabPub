@@ -1,0 +1,6 @@
+# /etc/homelab/services.d/20-web.nft on edge01 (chunk 08): Traefik (host networking) on HTTP + HTTPS (chunk 15).
+# Reachable from vmbr1 (VMs + host DNAT, home profile) and tailscale0 (policy: members -> 80/443).
+# 80 only redirects to 443 since chunk 15 (ADR-0008).
+add rule inet vmfw services tcp dport { 80, 443 } accept comment "Traefik"
+# Chunk 15.2: the public entrypoint (8443, PROXY protocol) only for vps01 over the tailnet.
+add rule inet vmfw services iifname "tailscale0" ip saddr <ts-vps01> tcp dport 8443 accept comment "Traefik public entry (vps01)"

@@ -1,0 +1,60 @@
+# Secrets — never commit
+.env
+*.env
+!.env.example
+!**/.env.example
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+id_*
+!id_*.pub
+secrets/
+**/secrets/
+
+# Runtime data / volumes
+data/
+**/data/
+volumes/
+*.db
+*.sqlite
+*.sqlite3
+acme.json
+backups/
+
+# Media and game worlds
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.mp3
+media/
+**/minecraft/world*/
+**/minecraft/data/
+**/world-map/output/
+whitelist.json
+ops.json
+usercache.json
+
+# VM images / disks
+*.iso
+*.qcow2
+*.img
+*.vmdk
+*.raw
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Private values (real Tailscale IPs, MACs, ...) — see private/README.md
+private/

@@ -1,0 +1,40 @@
+# jellyfin.<domain> -> Jellyfin on media01 (chunk 09). WebSockets work through Traefik without
+# extra config; Traefik sets X-Forwarded-For/-Proto/-Host, and Jellyfin trusts them only from
+# edge01 (KnownProxies = 10.27.0.21 in network.xml).
+#
+# The temporary "setup-admin-only" allow-list was removed on 2026-12-06 after the admin finished
+# the first-run wizard (StartupWizardCompleted = true). For a new Jellyfin instance, put the
+# allow-list back first.
+#
+# Two ways in (chunk 15.3, ADR-0008):
+#   jellyfin                 websecure (home, Tailscale): Jellyfin's own login only, so the TV and
+#                            phone apps keep working.
+#   jellyfin-public(-outpost) public (internet through vps01): Authentik forward auth first
+#                            (hl-media, blueprint forward-auth.yaml), then Jellyfin's own login.
+#                            Browser only: apps and casting cannot pass a login page.
+http:
+  routers:
+    jellyfin:
+      rule: 'Host(`jellyfin.{{ env "DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: jellyfin
+    jellyfin-public-outpost:
+      rule: 'Host(`jellyfin.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [public]
+      service: authentik@file
+    jellyfin-public:
+      rule: 'Host(`jellyfin.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [public]
+      middlewares: [strip-identity@file, authentik@file]
+      service: jellyfin
+  services:
+    jellyfin:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:8096"
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s

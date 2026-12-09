@@ -1,0 +1,3 @@
+# Placeholder so the include glob always matches a file.
+# Per-VM service rules look like:
+#   add rule inet vmfw services tcp dport 25565 accept comment "Minecraft"

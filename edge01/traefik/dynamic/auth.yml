@@ -1,0 +1,32 @@
+# auth.<domain> -> Authentik server on auth01 (chunk 10; moved from media01 in chunk 14, D-16).
+# Traefik sets X-Forwarded-For/-Proto/-Host;
+# Authentik trusts them only from edge01 (AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS = 10.27.0.21/32).
+# WebSockets (used by the admin UI) work through Traefik without extra config.
+#
+# The setup-phase allow-list ("setup-admin-only", admin PC only) was removed on 2026-12-06 after
+# akadmin had a password and TOTP and the initial-setup flow answered "does not apply". For any new
+# Authentik instance put it back until the initial setup is done (whoever finishes it first
+# becomes superuser, R-28).
+http:
+  routers:
+    auth:
+      rule: 'Host(`auth.{{ env "DOMAIN" }}`)'
+      entryPoints: [websecure, public]   # public since chunk 15.2
+      service: authentik
+    # Chunk 15.2: on the public entrypoint the admin interface is refused (403); it stays
+    # reachable from the LAN and the tailnet. Logins, enrollment and the user interface stay public.
+    auth-public-admin:
+      rule: 'Host(`auth.{{ env "DOMAIN" }}`) && PathPrefix(`/if/admin`)'
+      priority: 100
+      entryPoints: [public]
+      middlewares: [deny-public@file]
+      service: authentik
+  services:
+    authentik:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.20:9000"
+        healthCheck:
+          path: /-/health/live/
+          interval: 30s
+          timeout: 5s

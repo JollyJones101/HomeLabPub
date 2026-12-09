@@ -1,0 +1,31 @@
+#!/usr/sbin/nft -f
+# Per-VM host firewall baseline (chunk 03). Installed as /etc/homelab/vmfw.nft on every VM.
+#
+# - Only table "inet vmfw" is touched: Docker and Tailscale keep their own tables,
+#   so this file must NOT contain "flush ruleset".
+# - Ports published by Docker are NOT filtered here: they are DNATed and pass FORWARD, not INPUT.
+#   Restrict container ports in the DOCKER-USER chain (chunks 08+).
+# - Service ports per VM go in /etc/homelab/services.d/*.nft as rules in chain "services".
+
+define ADMIN_JUMP = 10.27.0.1
+
+table inet vmfw
+delete table inet vmfw
+
+table inet vmfw {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iif "lo" accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        ip saddr $ADMIN_JUMP tcp dport 22 accept comment "admin SSH via the pve jump host"
+        iifname "tailscale0" tcp dport 22 accept comment "admin SSH over Tailscale (policy limits who)"
+        udp dport 41641 accept comment "Tailscale direct connections"
+        jump services
+    }
+
+    chain services {
+        # Filled per VM by /etc/homelab/services.d/*.nft
+    }
+}

@@ -1,0 +1,12 @@
+# Names the internet may reach through vps01 (chunk 15.2, ADR-0008). One per line.
+# Adding a name here is not enough: its Traefik router must also list the "public" entrypoint,
+# and it needs a DNS-only record at Cloudflare. Jellyfin since 15.3: behind Authentik forward auth (hl-media).
+# requests (Seerr): public since 2026-12-08 behind Authentik forward auth (hl-media), like jellyfin.
+join.jollyhome.party
+auth.jollyhome.party
+jellyfin.jollyhome.party
+requests.jollyhome.party
+# map: public since 2026-12-08 behind Authentik forward auth (hl-map-viewers), same gate as at home.
+map.jollyhome.party
+# The bare domain: Traefik only redirects it to auth (edge01/traefik/dynamic/apex.yml, 2026-12-08).
+jollyhome.party

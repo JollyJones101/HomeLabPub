@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /config/config/network.xml in the jf-config volume (chunk 09). Jellyfin adds its defaults.
+     KnownProxies: trust X-Forwarded-For only from Traefik on edge01, so logs and "remote vs. local"
+     decisions use the real client IP. No discovery/UPnP: nothing should announce itself. -->
+<NetworkConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <KnownProxies>
+    <string>10.27.0.21</string>
+  </KnownProxies>
+  <EnableRemoteAccess>true</EnableRemoteAccess>
+  <AutoDiscovery>false</AutoDiscovery>
+  <EnableUPnP>false</EnableUPnP>
+</NetworkConfiguration>

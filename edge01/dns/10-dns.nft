@@ -1,0 +1,3 @@
+# /etc/homelab/services.d/10-dns.nft on edge01 (chunk 05): CoreDNS runs with host networking,
+# so INPUT (inet vmfw) applies. edge01 is only reachable from vmbr1 (VMs + host DNAT) and tailscale0.
+add rule inet vmfw services meta l4proto { tcp, udp } th dport 53 accept comment "CoreDNS"

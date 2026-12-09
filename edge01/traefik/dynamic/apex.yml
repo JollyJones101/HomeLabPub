@@ -1,0 +1,19 @@
+# jollyhome.party (the bare domain) -> https://auth.<DOMAIN>/ (admin request 2026-12-08).
+# Someone who types only the domain lands on the Authentik login, which leads on to their apps.
+# No backend: Traefik answers the redirect itself. On both websecure (home, tailnet) and public
+# (internet through vps01; the name is in public-hosts.lst). Port 80 first goes to https by the
+# to-https router in redirects.yml, then here. 302, so it can change later without browsers
+# caching it. The path is dropped on purpose: auth.<DOMAIN> has no matching pages.
+http:
+  routers:
+    apex:
+      rule: 'Host(`{{ env "DOMAIN" }}`)'
+      entryPoints: [websecure, public]
+      middlewares: [apex-to-auth]
+      service: noop@internal
+  middlewares:
+    apex-to-auth:
+      redirectRegex:
+        regex: '^https?://[^/]+(/.*)?$'
+        replacement: 'https://auth.{{ env "DOMAIN" }}/'
+        permanent: false

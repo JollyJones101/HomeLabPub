@@ -1,0 +1,29 @@
+# admin.<domain> -> admin app on media01 (chunk 12), behind Authentik forward auth: hl-admins + TOTP
+# step-up (blueprint forward-auth.yaml). The admin app has no login of its own.
+#
+# Two routers on the same host:
+#   admin-outpost  /outpost.goauthentik.io/*  -> Authentik (login callback, sign-out); must win, so
+#                                                 it gets a higher priority and no forward auth.
+#   admin          everything else            -> strip-identity + authentik, then the backend.
+http:
+  routers:
+    admin-outpost:
+      rule: 'Host(`admin.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure]
+      service: authentik@file
+    admin:
+      rule: 'Host(`admin.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [strip-identity@file, authentik@file]
+      service: adminapp
+  services:
+    adminapp:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:8081"
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          timeout: 3s

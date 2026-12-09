@@ -1,0 +1,37 @@
+# requests.<domain> -> Seerr on media01 (chunk 14, D-17): family browses and requests films/series.
+# Seerr has its own login, which checks the Jellyfin account (and so Authentik LDAP, hl-media).
+# JellyBridge inside Jellyfin talks to Seerr directly on the Docker network, not through here.
+#
+# Two ways in (same pattern as jellyfin.yml):
+#   requests                  websecure (home, Tailscale): Seerr's own login only.
+#   requests-public(-outpost) public (internet through vps01, admin 2026-12-08): Authentik forward
+#                             auth first (hl-media, blueprint forward-auth.yaml), then Seerr's
+#                             login. Earlier it stayed off the internet because Seerr's login
+#                             checks Jellyfin passwords, the local Admin included; the Authentik
+#                             gate now stops anyone without an hl-media account before that.
+http:
+  routers:
+    requests:
+      rule: 'Host(`requests.{{ env "DOMAIN" }}`)'
+      entryPoints: [websecure]
+      service: seerr
+    requests-public-outpost:
+      rule: 'Host(`requests.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [public]
+      service: authentik@file
+    requests-public:
+      rule: 'Host(`requests.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [public]
+      middlewares: [strip-identity@file, authentik@file]
+      service: seerr
+  services:
+    seerr:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:5055"
+        healthCheck:
+          path: /api/v1/status
+          interval: 30s
+          timeout: 5s

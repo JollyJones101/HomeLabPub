@@ -1,0 +1,31 @@
+# Port 80 (entrypoint "web") only redirects since chunk 15 (ADR-0008). Every real route is on
+# "websecure" (443) with the wildcard certificate.
+#   *.home.arpa  -> https://<same name>.<DOMAIN>  (old bookmarks and devices; temporary, 302 so it
+#                                                  can be dropped later without browsers caching it)
+#   *.<DOMAIN>   -> https://<same name>
+# Jellyfin apps on TVs and phones do not always follow a redirect: re-enter the server address
+# there as https://jellyfin.<DOMAIN>.
+http:
+  routers:
+    legacy-home-arpa:
+      rule: 'HostRegexp(`^[a-z0-9-]+\.home\.arpa$`)'
+      priority: 20
+      entryPoints: [web]
+      middlewares: [to-new-domain]
+      service: noop@internal
+    to-https:
+      rule: 'HostRegexp(`^([a-z0-9-]+\.)?{{ env "DOMAIN" }}$`)'
+      priority: 10
+      entryPoints: [web]
+      middlewares: [to-https]
+      service: noop@internal
+  middlewares:
+    to-new-domain:
+      redirectRegex:
+        regex: '^https?://([a-z0-9-]+)\.home\.arpa(:\d+)?(/.*)?$'
+        replacement: 'https://${1}.{{ env "DOMAIN" }}${3}'
+        permanent: false
+    to-https:
+      redirectScheme:
+        scheme: https
+        permanent: false

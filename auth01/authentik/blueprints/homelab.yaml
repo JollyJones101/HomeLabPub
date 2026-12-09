@@ -1,0 +1,124 @@
+# HomeLab identity baseline (chunk 10). Mounted read-only at /blueprints/custom; Authentik's worker
+# applies it on start and whenever the file changes. Declarative and idempotent: what is here is
+# what Authentik has. Users, invitations and passwords are NOT in this file (they are data, and
+# personal); the admin creates invitations in the UI (Directory → Invitations).
+#
+# Based on the vendor example /blueprints/example/flows-invitation-enrollment.yaml (2026.11.0).
+version: 1
+metadata:
+  name: HomeLab - groups and invitation enrollment
+  labels:
+    blueprints.goauthentik.io/description: hl-* groups and the invitation-only enrollment flow
+entries:
+  # --- Groups (overview.md §2). None is a superuser: Authentik admin rights stay with
+  # "authentik Admins" (the admin's personal account; akadmin is deactivated). hl-admins gates
+  # the lab's own admin app (chunk 12).
+  - model: authentik_core.group
+    id: group-pending
+    identifiers: {name: hl-pending}
+    attrs: {is_superuser: false, attributes: {description: "Invited, not yet approved: no access to anything"}}
+  - model: authentik_core.group
+    identifiers: {name: hl-players}
+    attrs: {is_superuser: false, attributes: {description: "Friends who play Minecraft (pair with Tailscale group:minecraft + whitelist)"}}
+  - model: authentik_core.group
+    identifiers: {name: hl-map-viewers}
+    attrs: {is_superuser: false, attributes: {description: "May view the world map (chunk 12)"}}
+  - model: authentik_core.group
+    identifiers: {name: hl-media}
+    attrs: {is_superuser: false, attributes: {description: "Family: Jellyfin via SSO (chunk 11)"}}
+  - model: authentik_core.group
+    identifiers: {name: hl-admins}
+    attrs: {is_superuser: false, attributes: {description: "Lab admin app, with TOTP (chunk 12)"}}
+
+  # --- Enrollment flow: only works with a valid invitation token (?itoken=...).
+  - model: authentik_flows.flow
+    id: flow-enrollment
+    identifiers: {slug: hl-enrollment}
+    attrs:
+      name: HomeLab enrollment (invitation only)
+      title: Join the HomeLab
+      designation: enrollment
+      authentication: require_unauthenticated
+
+  - model: authentik_stages_invitation.invitationstage
+    id: stage-invitation
+    identifiers: {name: hl-enrollment-invitation}
+    attrs:
+      continue_flow_without_invitation: false   # no token / bad / expired / used token -> denied
+
+  # Local password rules (no external lookups: HIBP off, zxcvbn on).
+  - model: authentik_policies_password.passwordpolicy
+    id: policy-password
+    identifiers: {name: hl-password-policy}
+    attrs:
+      password_field: password
+      check_static_rules: true
+      length_min: 12
+      amount_digits: 0
+      amount_uppercase: 0
+      amount_lowercase: 0
+      amount_symbols: 0
+      check_have_i_been_pwned: false
+      check_zxcvbn: true
+      zxcvbn_score_threshold: 3
+      error_message: "Use at least 12 characters; a few unrelated words work well."
+
+  - model: authentik_stages_prompt.prompt
+    id: field-username
+    identifiers: {name: hl-enrollment-field-username}
+    attrs: {field_key: username, label: Username, type: username, required: true, placeholder: Username, order: 0}
+  - model: authentik_stages_prompt.prompt
+    id: field-name
+    identifiers: {name: hl-enrollment-field-name}
+    attrs: {field_key: name, label: Display name, type: text, required: true, placeholder: Display name, order: 1}
+  - model: authentik_stages_prompt.prompt
+    id: field-email
+    identifiers: {name: hl-enrollment-field-email}
+    attrs: {field_key: email, label: Email (optional), type: email, required: false, placeholder: Email, order: 2}
+  - model: authentik_stages_prompt.prompt
+    id: field-password
+    identifiers: {name: hl-enrollment-field-password}
+    attrs: {field_key: password, label: Password, type: password, required: true, placeholder: Password, order: 3}
+  - model: authentik_stages_prompt.prompt
+    id: field-password-repeat
+    identifiers: {name: hl-enrollment-field-password-repeat}
+    attrs: {field_key: password_repeat, label: Password (repeat), type: password, required: true, placeholder: Password (repeat), order: 4}
+
+  - model: authentik_stages_prompt.promptstage
+    id: stage-prompt
+    identifiers: {name: hl-enrollment-prompt}
+    attrs:
+      fields:
+        - !KeyOf field-username
+        - !KeyOf field-name
+        - !KeyOf field-email
+        - !KeyOf field-password
+        - !KeyOf field-password-repeat
+      validation_policies:
+        - !KeyOf policy-password
+
+  # New users always land in hl-pending (least privilege, IAM-05). The admin approves by moving
+  # them to the right group(s).
+  - model: authentik_stages_user_write.userwritestage
+    id: stage-user-write
+    identifiers: {name: hl-enrollment-user-write}
+    attrs:
+      user_creation_mode: always_create
+      user_type: internal
+      user_path_template: users/homelab
+      create_users_as_inactive: false
+      create_users_group: !KeyOf group-pending
+
+  - model: authentik_stages_user_login.userloginstage
+    id: stage-login
+    identifiers: {name: hl-enrollment-login}
+
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-enrollment, stage: !KeyOf stage-invitation, order: 10}
+    attrs: {evaluate_on_plan: true, re_evaluate_policies: true}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-enrollment, stage: !KeyOf stage-prompt, order: 20}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-enrollment, stage: !KeyOf stage-user-write, order: 30}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-enrollment, stage: !KeyOf stage-login, order: 100}

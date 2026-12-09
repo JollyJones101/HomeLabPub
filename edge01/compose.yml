@@ -1,0 +1,70 @@
+# edge01 — Traefik (reverse proxy) and internal DNS — chunks 05, 08
+# Deployed to /opt/homelab/edge01 on the VM:  sudo docker compose up -d
+# Conventions (assignment §6.2):
+#   - pinned image tags, never "latest"
+#   - named volumes or explicit bind mounts for persistent data
+#   - restart: unless-stopped, healthchecks where useful
+#   - CPU/memory limits for heavy services (Jellyfin, Minecraft)
+#   - secrets only in .env (not in Git); .env.example documents the variables
+#   - no privileged containers
+name: edge01
+
+services:
+  dns:
+    image: coredns/coredns:1.15.0
+    # Host networking: CoreDNS must see the real client IP for its views, binds only to
+    # 10.27.0.21 + the Tailscale IP (not 127.0.0.53, where systemd-resolved listens),
+    # and the VM firewall (INPUT) applies, unlike Docker-published ports.
+    network_mode: host
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./dns:/etc/coredns:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # No healthcheck: the image is distroless (no shell/curl). Checked by the DNS-01 tests.
+
+  traefik:
+    image: traefik:v3.8.0
+    # Host networking for the same reasons as DNS: real client IPs in the access log, and the
+    # VM firewall decides who reaches port 80 (Docker-published ports would bypass it, R-20).
+    network_mode: host
+    environment:
+      DOMAIN: ${DOMAIN}
+      TZ: ${TZ}
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}   # chunk 15: Let's Encrypt DNS-01 (secret, .env only)
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - traefik-acme:/letsencrypt          # account key + certificate (acme.json, 0600)
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--entrypoints.ping.address=127.0.0.1:8082", "--ping.entrypoint=ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  traefik-acme:   # chunk 15: Let's Encrypt state; losing it only means a new certificate

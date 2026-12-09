@@ -1,0 +1,18 @@
+# join.<domain> -> static join page on media01 (chunk 08). No login (matrix row 19, WEB-01).
+# DOMAIN comes from the container environment (.env), so a real domain later is a one-line change.
+http:
+  routers:
+    join:
+      rule: 'Host(`join.{{ env "DOMAIN" }}`)'
+      entryPoints: [websecure, public]   # public since chunk 15.2
+      middlewares: [csp-static]
+      service: join
+  services:
+    join:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:8080"
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          timeout: 3s

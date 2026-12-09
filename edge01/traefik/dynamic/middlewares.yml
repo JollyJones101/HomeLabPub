@@ -1,0 +1,63 @@
+# Central middlewares (chunk 08). security-headers is attached to the whole "web" entrypoint.
+http:
+  middlewares:
+    security-headers:
+      headers:
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+    # Strict CSP for static pages that only load their own files (join page).
+    csp-static:
+      headers:
+        contentSecurityPolicy: "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+    # --- Public entrypoint (chunk 15.2). Per visitor IP (the real one, from the PROXY protocol).
+    # Pages of Authentik and Seerr load a few dozen files at once, so the burst is generous; a
+    # password-guessing script still gets 429 quickly. HAProxy on vps01 limits connections too.
+    public-ratelimit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 100
+    # Anything that must never be served on the public entrypoint (Authentik's admin interface):
+    # allows only TEST-NET-1 (RFC 5737), an address no real client has, so everyone gets 403.
+    deny-public:
+      ipAllowList:
+        sourceRange: ["192.0.2.0/32"]
+
+    # --- Forward auth (chunk 12, D-14). Use both, in this order: strip-identity, authentik.
+    # 1) Remove identity headers a client might send itself. forwardAuth only overwrites the
+    #    headers Authentik returns; anything else would pass through to the backend (IAM-02).
+    strip-identity:
+      headers:
+        customRequestHeaders:
+          X-authentik-username: ""
+          X-authentik-groups: ""
+          X-authentik-entitlements: ""
+          X-authentik-email: ""
+          X-authentik-name: ""
+          X-authentik-uid: ""
+          X-authentik-jwt: ""
+          X-authentik-meta-jwks: ""
+          X-authentik-meta-outpost: ""
+          X-authentik-meta-provider: ""
+          X-authentik-meta-app: ""
+          X-authentik-meta-version: ""
+          Remote-User: ""
+          X-Forwarded-User: ""
+    # 2) Ask Authentik's embedded outpost. Anything but 2xx goes back to the client (302 to the
+    #    login, 403 for the wrong group); if Authentik is down Traefik answers 500 (fails closed).
+    #    trustForwardHeader stays false: Traefik sends its own X-Forwarded-Host/-Uri, not the client's.
+    authentik:
+      forwardAuth:
+        address: "http://10.27.0.20:9000/outpost.goauthentik.io/auth/traefik"
+        trustForwardHeader: false
+        authResponseHeaders:
+          - X-authentik-username
+          - X-authentik-groups
+          - X-authentik-name
+          - X-authentik-uid

@@ -1,0 +1,44 @@
+# CoreDNS on edge01 (chunk 05, ADR-0006). Same names, different answers per client "view":
+#   tailnet  clients 100.64.0.0/10  -> Tailscale IPs        (tailnet.zone)
+#   lab      clients 10.27.0.0/24   -> internal vmbr1 IPs   (lab.zone)
+#   local    everyone else (arrives via the host's DNAT, home profile) -> host outer IP (local.zone)
+# home.arpa and jollyhome.party (chunk 15, ADR-0008: split horizon, the public answers live at
+# Cloudflare) are answered authoritatively from the same zone files, which have no $ORIGIN, so
+# unknown names get NXDOMAIN (the hosts plugin has no SOA and returns SERVFAIL). Other names are
+# forwarded (for local clients that use edge01 as their full resolver). Tailnet clients only send
+# home.arpa and jollyhome.party here (Split DNS).
+
+(common) {
+    bind 10.27.0.21 <ts-edge01>
+    errors
+    log . {
+        class denial error
+    }
+}
+
+home.arpa:53 jollyhome.party:53 {
+    view tailnet {
+        expr incidr(client_ip(), '100.64.0.0/10')
+    }
+    import common
+    file /etc/coredns/tailnet.zone
+}
+
+home.arpa:53 jollyhome.party:53 {
+    view lab {
+        expr incidr(client_ip(), '10.27.0.0/24')
+    }
+    import common
+    file /etc/coredns/lab.zone
+}
+
+home.arpa:53 jollyhome.party:53 {
+    import common
+    file /etc/coredns/local.zone
+}
+
+.:53 {
+    import common
+    forward . 9.9.9.9 1.1.1.1
+    cache 300
+}

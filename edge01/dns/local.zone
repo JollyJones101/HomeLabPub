@@ -1,0 +1,22 @@
+; View 'local' (everyone else: clients on the network the laptop is plugged into, arriving via the
+; host's DNAT, home profile only). Everything points at the host's outer IP; the host forwards
+; 80+443 -> edge01, 25565 -> game01. HOME_OUTER_IP = 192.168.0.231 (keep it stable with a DHCP reservation).
+; No $ORIGIN: the same file serves home.arpa and jollyhome.party (origin set in the Corefile, ADR-0008).
+$TTL 300
+; Bump the serial on every change: CoreDNS reloads the zone when the serial changes.
+@        IN SOA  ns hostmaster ( 2026120802 3600 600 86400 60 )
+@        IN NS   ns
+@        IN A    192.168.0.231   ; bare domain: Traefik redirects to auth (apex.yml)
+ns       IN A    192.168.0.231
+pve      IN A    192.168.0.231
+jellyfin IN A    192.168.0.231
+auth     IN A    192.168.0.231
+admin    IN A    192.168.0.231
+join     IN A    192.168.0.231
+map      IN A    192.168.0.231
+requests IN A    192.168.0.231
+radarr   IN A    192.168.0.231
+sonarr   IN A    192.168.0.231
+prowlarr IN A    192.168.0.231
+torrent  IN A    192.168.0.231
+mc       IN A    192.168.0.231

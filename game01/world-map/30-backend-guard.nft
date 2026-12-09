@@ -1,0 +1,14 @@
+# /etc/homelab/services.d/30-backend-guard.nft on game01 (chunk 12, R-20) — same rules as on media01.
+# Docker-published ports are DNATed and pass FORWARD, so inet vmfw's input chain never sees them.
+# This chain hooks FORWARD before Docker's own filter (priority filter - 10) and drops every NEW
+# connection that arrives from outside the VM and was DNATed to a container, unless it comes
+# from edge01 (Traefik). A drop here is final; Docker's accept rules cannot override it.
+# Covers every Docker-published port on game01 (the map). Minecraft uses host networking and is
+# filtered by inet vmfw input as before.
+add chain inet vmfw backend_guard { type filter hook forward priority filter - 10; policy accept; }
+add rule inet vmfw backend_guard ct state established,related accept
+add rule inet vmfw backend_guard iifname { "eth0", "tailscale0" } ct status dnat ip saddr 10.27.0.21 accept comment "Traefik on edge01"
+add rule inet vmfw backend_guard iifname { "eth0", "tailscale0" } ct status dnat counter drop comment "backends only via Traefik"
+# Backend down (chunk 13): reject instead of drop when the map container is stopped, so Traefik
+# answers at once instead of waiting for its timeout (see media01 copy and the incident report).
+add rule inet vmfw services ip saddr 10.27.0.21 tcp dport 8080 reject with tcp reset comment "backend down: fail fast for Traefik"

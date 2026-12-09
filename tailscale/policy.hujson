@@ -1,0 +1,83 @@
+// HomeLab tailnet policy (chunk 04). Source of truth in Git; pasted into
+// Tailscale admin console -> Access controls. See docs/access/tailscale-policy.md.
+//
+// Principles:
+//   - deny by omission: anything not granted below is blocked
+//   - tailnet membership gives network reach to DNS + Traefik only, no app rights (Authentik decides)
+//   - Minecraft is the only service authorised per user group in Tailscale
+//   - management (SSH, Proxmox UI) only for tailnet admins
+//   - lab nodes are tagged devices; no subnet routes, no exit nodes
+//
+// Real user logins are NOT stored in Git: group:minecraft members are managed in the console.
+{
+	"groups": {
+		// Friends who may play Minecraft over Tailscale. Their logins live ONLY in the console copy.
+		// !! When pasting this file into the console, keep the console's member list here:
+		// !! pasting the empty list removes everyone's Tailscale Minecraft access (2026-12-07).
+		"group:minecraft": [],
+	},
+
+	"tagOwners": {
+		"tag:pve":   ["autogroup:admin"], // Proxmox host (laptop)
+		"tag:edge":  ["autogroup:admin"], // edge01: Traefik + DNS
+		"tag:media": ["autogroup:admin"], // media01: Jellyfin, Authentik, admin app, join page
+		"tag:game":  ["autogroup:admin"], // game01: Minecraft + world map
+		"tag:vps":   ["autogroup:admin"], // Oracle VM: outside test node, public Minecraft + web entry
+	},
+
+	"grants": [
+		// Personal devices of each user keep reaching each other (pre-existing tailnet use).
+		// Tagged lab nodes are NOT part of autogroup:self.
+		{"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
+
+		// Every tailnet member: DNS + web entry point on edge01. Authentik decides the rest.
+		{"src": ["autogroup:member"], "dst": ["tag:edge"], "ip": ["tcp:80", "tcp:443", "tcp:53", "udp:53"]},
+
+		// Minecraft players: only TCP 25565 on game01.
+		{"src": ["group:minecraft"], "dst": ["tag:game"], "ip": ["tcp:25565"]},
+
+		// Public Minecraft entry point (D-10): vps01 forwards players from its public IP.
+		// Only TCP 25565 on game01; online-mode + whitelist on the server are the real gate.
+		{"src": ["tag:vps"], "dst": ["tag:game"], "ip": ["tcp:25565"]},
+
+		// Public web entry (chunk 15.2, ADR-0008): HAProxy on vps01 passes TLS through to the
+		// "public" Traefik entrypoint on edge01 (8443, PROXY protocol). Only that port; the
+		// public entrypoint has routes for join and auth only.
+		{"src": ["tag:vps"], "dst": ["tag:edge"], "ip": ["tcp:8443"]},
+
+		// Admins: SSH to all lab nodes, Proxmox web UI on the host.
+		{"src": ["autogroup:admin"], "dst": ["tag:pve", "tag:edge", "tag:media", "tag:game", "tag:vps"], "ip": ["tcp:22"]},
+		{"src": ["autogroup:admin"], "dst": ["tag:pve"], "ip": ["tcp:8006"]},
+	],
+
+	// Tailscale SSH stays limited to each user's own devices (default behaviour, not used for the lab).
+	"ssh": [
+		{
+			"action": "check",
+			"src":    ["autogroup:member"],
+			"dst":    ["autogroup:self"],
+			"users":  ["autogroup:nonroot", "root"],
+		},
+	],
+
+	// Policy tests: the console refuses to save the policy if any of these fail.
+	// Tests with real user logins are added in the console only (not in Git).
+	"tests": [
+		{
+			// vps01 reaches only Minecraft on game01 (D-10) and the public entrypoint on edge01
+			// (15.2), nothing else (SEC-01 outside variant).
+			"src":    "tag:vps",
+			"accept": ["tag:game:25565", "tag:edge:8443"],
+			"deny":   ["tag:edge:80", "tag:edge:443", "tag:edge:53", "tag:edge:22", "tag:game:22", "tag:game:8080", "tag:media:8096", "tag:media:22", "tag:pve:8006"],
+		},
+		{
+			// Lab nodes can't reach each other over the tailnet (they use vmbr1 internally).
+			"src":  "tag:edge",
+			"deny": ["tag:media:8096", "tag:media:22", "tag:game:22", "tag:pve:22"],
+		},
+		{
+			"src":  "tag:game",
+			"deny": ["tag:edge:22", "tag:media:22", "tag:pve:8006"],
+		},
+	],
+}

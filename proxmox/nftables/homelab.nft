@@ -1,0 +1,67 @@
+#!/usr/sbin/nft -f
+# HomeLab host firewall + NAT (ADR-0006, chunk 01B). Installed as /etc/homelab/homelab.nft.
+#
+# Loaded at boot with the profile sets empty = "away" profile:
+#   - management (22, 8006) only via tailscale0
+#   - no port forwards
+# `pve-profile home` fills the forward maps (80/443/53/25565); management stays Tailscale-only (chunk 13,
+# INC-02). `pve-profile home-mgmt` adds vmbr0 to mgmt_ifaces: break-glass from the laptop console only.
+#
+# Only table "inet homelab" is touched. Tailscale and Proxmox keep their own tables, so this file
+# must NOT contain "flush ruleset".
+
+define WAN = "vmbr0"
+define LAB = "vmbr1"
+define LAB_NET = 10.27.0.0/24
+
+# Idempotent reload: create (if missing), then delete, then define fresh.
+table inet homelab
+delete table inet homelab
+
+table inet homelab {
+    # Interfaces from which host management (SSH, web UI) is allowed.
+    set mgmt_ifaces {
+        type ifname
+        elements = { "tailscale0" }
+    }
+
+    # Local port forwards (outer port -> VM). Empty unless the "home" profile is active.
+    map fwd_tcp {
+        type inet_service : ipv4_addr
+    }
+    map fwd_udp {
+        type inet_service : ipv4_addr
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iif "lo" accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        iifname $WAN udp dport 68 accept comment "DHCPv4 client"
+        iifname $WAN udp dport 546 accept comment "DHCPv6 client"
+        udp dport 41641 accept comment "Tailscale direct connections"
+        iifname @mgmt_ifaces tcp dport { 22, 8006 } accept comment "admin: SSH + web UI"
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iifname $LAB oifname "tailscale0" drop comment "VMs must not borrow the host's tailnet identity"
+        iifname $LAB ip saddr $LAB_NET oifname $WAN accept comment "VM outbound"
+        iifname $WAN ct status dnat accept comment "home-profile port forwards"
+    }
+
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        iifname $WAN meta nfproto ipv4 dnat ip to tcp dport map @fwd_tcp
+        iifname $WAN meta nfproto ipv4 dnat ip to udp dport map @fwd_udp
+    }
+
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr $LAB_NET oifname $WAN masquerade
+    }
+}

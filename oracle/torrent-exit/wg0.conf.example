@@ -1,0 +1,14 @@
+# vps01: /etc/wireguard/wg0.conf — torrent tunnel from media01 (chunk 15.4, ADR-0008).
+# Only gluetun on media01 is a peer. Not a Tailscale exit node: nothing else uses this.
+# The private key stays in /etc/wireguard/wg0.key (root, 0600, `wg genkey`), never in this file
+# or in Git. Forwarding, SNAT and the peer port are in ../mc-forward/mc-forward.nft.
+#   sudo systemctl enable --now wg-quick@wg0
+[Interface]
+Address = 10.99.0.1/24
+ListenPort = 51820
+PostUp = wg set %i private-key /etc/wireguard/wg0.key
+
+[Peer]
+# media01 / gluetun: `wg pubkey < /opt/homelab/media01/secrets/wg-torrent.key` on media01
+PublicKey = <media01 public key>
+AllowedIPs = 10.99.0.2/32

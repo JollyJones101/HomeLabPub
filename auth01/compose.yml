@@ -1,0 +1,135 @@
+# auth01 — Authentik (PostgreSQL, server, worker) + LDAP outpost — chunk 14 (D-16)
+# Moved off media01 so the identity provider does not share a VM with Jellyfin and the download
+# tooling (R-26). Deployed to /opt/homelab/auth01 on the VM:  sudo docker compose up -d
+# Same conventions as media01/compose.yml: pinned tags, own UIDs (R-22), limits, secrets in .env.
+# Published on the vmbr1 IP 10.27.0.20 only; 30-backend-guard.nft lets edge01 reach 9000
+# (Traefik: auth route + forward auth) and media01 reach 3389 (Jellyfin LDAP). Nothing else.
+name: auth01
+
+services:
+  # --- Authentik (chunk 10, on auth01 since chunk 14): PostgreSQL + server + worker. No Redis.
+  # Networks: authentik-db is internal (no internet, no published port): only server and worker
+  # reach PostgreSQL. Server (9000) and LDAP outpost (3389) publish on the vmbr1 IP; backend_guard
+  # limits them to edge01 and media01. No Docker socket (no managed outposts; forward auth uses the embedded
+  # outpost inside the server).
+  postgresql:
+    image: postgres:16.11-alpine
+    user: "70:70"                     # the image's postgres user; no account on the VM
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${PG_PASS:?set PG_PASS in .env}
+    volumes:
+      - ak-db:/var/lib/postgresql/data
+    networks: [authentik-db]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d authentik -U authentik"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    command: server
+    user: "25900:25900"               # image default 1000 = labadmin on the VM (R-22)
+    environment: &ak-env
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set AUTHENTIK_SECRET_KEY in .env}
+      AUTHENTIK_POSTGRESQL__HOST: postgresql
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS:?set PG_PASS in .env}
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 10.27.0.21/32   # only Traefik may set X-Forwarded-*
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"   # upgrades are deliberate (pinned tag)
+      TZ: ${TZ}
+    ports:
+      - "10.27.0.20:9000:9000"        # HTTP only; 9443 not published
+    volumes: &ak-vols
+      - /var/lib/homelab/authentik/data:/data     # owned 25900:25900, mode 0700 (runbook)
+      - ./authentik/blueprints:/blueprints/custom:ro
+    networks: [authentik, authentik-db]
+    shm_size: 512mb
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgresql: { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0
+    command: worker
+    user: "25900:25900"
+    environment: *ak-env
+    volumes: *ak-vols
+    networks: [authentik, authentik-db]
+    shm_size: 512mb
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgresql: { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 1G
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  ak-ldap:
+    # Chunk 11 (D-13): Authentik LDAP outpost for the Jellyfin LDAP plugin. Deployed by hand
+    # (no Docker socket). Since chunk 14 Jellyfin is on another VM, so 3389 is published on
+    # 10.27.0.20 and the guard admits only media01 (plain LDAP on vmbr1, R-36).
+    image: ghcr.io/goauthentik/ldap:2026.11.0
+    user: "25902:25902"               # image default 1000 = labadmin (R-22)
+    environment:
+      AUTHENTIK_HOST: http://authentik-server:9000
+      AUTHENTIK_INSECURE: "false"
+      AUTHENTIK_TOKEN: ${AK_LDAP_TOKEN:?set AK_LDAP_TOKEN in .env (outpost token)}
+    ports:
+      - "10.27.0.20:3389:3389"        # only media01 gets through (backend_guard)
+    networks: [authentik]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      authentik-server: { condition: service_healthy }
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  authentik: {}                       # server, worker, LDAP outpost (outbound internet allowed)
+  authentik-db:
+    internal: true                    # PostgreSQL: no route out, nothing published
+
+volumes:
+  ak-db:

@@ -1,0 +1,93 @@
+# game01 — Minecraft Java server and world map — chunks 06, 12
+# Deployed to /opt/homelab/game01 on the VM:  sudo docker compose up -d
+# Conventions (assignment §6.2):
+#   - pinned image tags, never "latest"
+#   - named volumes or explicit bind mounts for persistent data
+#   - restart: unless-stopped, healthchecks where useful
+#   - CPU/memory limits for heavy services (Jellyfin, Minecraft)
+#   - secrets only in .env (not in Git); .env.example documents the variables
+#   - no privileged containers
+name: game01
+
+services:
+  minecraft:
+    # D-08: itzg image pinned to a release tag; the Minecraft version is pinned separately below.
+    # MC 26.x needs Java 25.
+    image: itzg/minecraft-server:2026.11.1-java25
+    # Host networking (like CoreDNS on edge01): the VM firewall (inet vmfw INPUT) decides who
+    # reaches 25565, and nothing depends on the Tailscale IP existing when Docker starts.
+    # Docker-published ports would bypass vmfw (R-20).
+    network_mode: host
+    # Dedicated UID/GID: 1000 is labadmin (passwordless sudo) on the VM; 25565 maps to nobody.
+    user: "25565:25565"
+    environment:
+      EULA: "TRUE"
+      TYPE: VANILLA
+      VERSION: "26.3"
+      TZ: ${TZ}
+      MEMORY: 1792M                   # heap (Xms = Xmx); JVM off-heap needs ~0.5G under the 2.5G limit
+      USE_AIKAR_FLAGS: "true"
+      SERVER_PORT: "25565"
+      MAX_PLAYERS: "5"
+      VIEW_DISTANCE: "8"
+      SIMULATION_DISTANCE: "6"
+      ONLINE_MODE: "true"             # only real Microsoft/Mojang accounts
+      ENABLE_WHITELIST: "true"
+      ENFORCE_WHITELIST: "true"       # kick players removed from the whitelist
+      WHITELIST: ${MC_WHITELIST:-}    # player names live in .env only (not in Git)
+      OPS: ${MC_OPS:-}
+      ENABLE_RCON: "false"            # no 25575 at all
+      ENABLE_QUERY: "false"
+      ENABLE_ROLLING_LOGS: "true"
+      CREATE_CONSOLE_IN_PIPE: "true"  # admin commands via mc-send-to-console (replaces RCON)
+      DIFFICULTY: normal
+      MOTD: ${MC_MOTD:-HomeLab}
+      SPAWN_PROTECTION: "0"
+    volumes:
+      - mc-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 60s            # time to save the world on "docker compose down"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.8"
+          memory: 2560M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Healthcheck: built into the image (mc-health, a server-list ping on 25565).
+
+  map:
+    # Chunk 12: static world map rendered once with uNmINeD (D-15; renderer not running). Forward auth on
+    # Traefik decides who sees it (hl-map-viewers).
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine
+    user: "25082:25082"               # no account on the VM (R-22)
+    ports:
+      - "10.27.0.23:8080:8080"        # lab IP only; only edge01 gets through (backend_guard)
+    volumes:
+      - /var/lib/homelab/world-map:/usr/share/nginx/html:ro   # generated render, not in Git (D-15)
+      - ./world-map/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M                 # assignment cap for the map web container: 256 MB
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  mc-data:

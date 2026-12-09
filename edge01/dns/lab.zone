@@ -1,0 +1,24 @@
+; View 'lab' (clients 10.27.0.0/24, the VMs): internal vmbr1 IPs, e.g. media01 -> auth via Traefik on edge01.
+; No $ORIGIN: the same file serves home.arpa and jollyhome.party (origin set in the Corefile, ADR-0008).
+$TTL 300
+; Bump the serial on every change: CoreDNS reloads the zone when the serial changes.
+@        IN SOA  ns hostmaster ( 2026120802 3600 600 86400 60 )
+@        IN NS   ns
+@        IN A    10.27.0.21   ; bare domain: Traefik redirects to auth (apex.yml)
+ns       IN A    10.27.0.21
+auth01   IN A    10.27.0.20
+edge01   IN A    10.27.0.21
+media01  IN A    10.27.0.22
+game01   IN A    10.27.0.23
+pve      IN A    10.27.0.1
+jellyfin IN A    10.27.0.21
+auth     IN A    10.27.0.21
+admin    IN A    10.27.0.21
+join     IN A    10.27.0.21
+map      IN A    10.27.0.21
+requests IN A    10.27.0.21
+radarr   IN A    10.27.0.21
+sonarr   IN A    10.27.0.21
+prowlarr IN A    10.27.0.21
+torrent  IN A    10.27.0.21
+mc       IN A    10.27.0.23

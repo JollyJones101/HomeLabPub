@@ -1,0 +1,5 @@
+# /etc/homelab/services.d/20-minecraft.nft on game01 (chunk 06). Minecraft uses host networking,
+# so INPUT (inet vmfw) applies. game01 is only reachable from vmbr1 (host DNAT for local players,
+# home profile) and tailscale0 (the tailnet policy limits 25565 to group:minecraft).
+# RCON (25575) and query are disabled in the container, and nothing here opens them.
+add rule inet vmfw services tcp dport 25565 accept comment "Minecraft"

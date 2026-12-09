@@ -1,0 +1,83 @@
+#!/usr/sbin/nft -f
+# vps01: everything vps01 forwards. Two flows, nothing else:
+#   1. public Minecraft entry (D-10):
+#      player --TCP 25565--> vps01 public IP --DNAT + masquerade over Tailscale--> game01:25565
+#   2. torrent exit (chunk 15.4, ADR-0008):
+#      qBittorrent in gluetun on media01 --WireGuard wg0--> vps01 --SNAT--> internet,
+#      and one peer port (TCP+UDP 51413) back in to media01's tunnel address.
+# Own table, so it never touches Oracle's iptables rules or Tailscale's ts-* chains.
+# The forward chain runs at priority filter - 10, before the iptables FORWARD chain where
+# Tailscale's ts-forward would accept anything leaving tailscale0. Whatever this table drops
+# stays dropped. (The table keeps its old name mcfwd so the service and docs stay valid.)
+#
+# Deployed to /etc/mc-forward.nft, loaded by mc-forward.service. Interface names: enp0s6 =
+# OCI VNIC, tailscale0 = tailnet, wg0 = torrent tunnel (torrent-exit/wg0.conf.example).
+# <ts-game01> = game01's Tailscale IP; 10.99.0.2 = media01's (gluetun's) tunnel address.
+
+define WAN = "enp0s6"
+define GAME = <ts-game01>
+define TUN = "wg0"
+define TORRENT = 10.99.0.2
+define PEERPORT = 51413
+
+table inet mcfwd
+delete table inet mcfwd
+
+table inet mcfwd {
+	# Destinations the tunnel may never reach: the OCI VCN and metadata service, the tailnet,
+	# the lab and other private ranges. The tunnel is for the public internet only.
+	set no_tunnel4 {
+		type ipv4_addr
+		flags interval
+		elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+			     172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 }
+	}
+	# New connections per source IP (server-list pings each open one).
+	set rate4 {
+		type ipv4_addr
+		flags dynamic
+		timeout 5m
+	}
+	# Concurrent connections per source IP.
+	set conn4 {
+		type ipv4_addr
+		flags dynamic
+	}
+
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname $WAN tcp dport 25565 counter dnat ip to $GAME:25565
+		iifname $WAN meta l4proto { tcp, udp } th dport $PEERPORT counter dnat ip to $TORRENT
+	}
+
+	chain input {
+		# Oracle's iptables INPUT already rejects wg0; this keeps it so if that ever changes.
+		type filter hook input priority filter - 10; policy accept;
+		iifname $TUN ct state established,related accept
+		iifname $TUN counter drop comment "tunnel peer may not talk to vps01 itself"
+	}
+
+	chain forward {
+		type filter hook forward priority filter - 10; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iifname $WAN oifname "tailscale0" ip daddr $GAME tcp dport 25565 ct status dnat jump minecraft
+		iifname $TUN oifname $WAN ip saddr $TORRENT ip daddr != @no_tunnel4 counter accept comment "torrent out"
+		iifname $WAN oifname $TUN ip daddr $TORRENT meta l4proto { tcp, udp } th dport $PEERPORT ct status dnat counter accept comment "torrent peer port in"
+		counter comment "vps01 forwards nothing else"
+	}
+
+	chain minecraft {
+		add @rate4 { ip saddr limit rate over 20/minute burst 20 packets } counter drop comment "too many new connections"
+		add @conn4 { ip saddr ct count over 4 } counter reject with tcp reset comment "too many open connections"
+		counter accept
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		# Source becomes vps01's Tailscale IP; that is what the tailnet policy authorises.
+		oifname "tailscale0" ip daddr $GAME tcp dport 25565 ct status dnat masquerade
+		# Torrent traffic leaves as vps01 (OCI maps the VNIC address to the public IP).
+		oifname $WAN ip saddr $TORRENT masquerade
+	}
+}

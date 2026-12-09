@@ -1,0 +1,15 @@
+# media01: /opt/homelab/media01/secrets/wg-torrent.conf (root, 0600) — gluetun's tunnel to vps01
+# (chunk 15.4, ADR-0008). Mounted read-only as /gluetun/wireguard/wg0.conf. Not in Git: it holds
+# the private key and vps01's public IP. Build it on media01 without printing the key:
+#   sudo sh -c 'umask 077; wg genkey > /opt/homelab/media01/secrets/wg-torrent.key'
+#   then this file with PrivateKey = the content of wg-torrent.key.
+[Interface]
+PrivateKey = <content of wg-torrent.key>
+Address = 10.99.0.2/32
+
+[Peer]
+# vps01: `sudo sh -c 'wg pubkey < /etc/wireguard/wg0.key'`
+PublicKey = <vps01 public key>
+Endpoint = <vps01 public IP>:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25

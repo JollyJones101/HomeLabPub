@@ -1,0 +1,16 @@
+# vps01: load the Minecraft forward table (D-10). /etc/systemd/system/mc-forward.service
+# Not nftables.service: Ubuntu's default /etc/nftables.conf flushes the whole ruleset, which
+# would wipe Oracle's iptables rules and Tailscale's chains.
+[Unit]
+Description=Minecraft forward vps01 -> game01 over Tailscale (nft table inet mcfwd)
+After=network-pre.target netfilter-persistent.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mc-forward.nft
+ExecStop=/usr/sbin/nft delete table inet mcfwd
+
+[Install]
+WantedBy=multi-user.target

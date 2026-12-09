@@ -1,0 +1,93 @@
+# Traefik static configuration (chunk 08). Changes here need a container restart.
+# Routes, services and middlewares live in dynamic/*.yml (file provider, reloaded on change).
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+  # Drop request headers that alias a managed header (X_Auth_User vs X-Auth-User), so clients
+  # cannot spoof headers that Traefik or forward-auth (Authentik, chunk 10) set.
+  aliasHeadersStrategy: delete
+
+entryPoints:
+  web:
+    # Host networking: listens on 10.27.0.21 (vmbr1: VMs + host DNAT for local clients) and the
+    # Tailscale IP. inet vmfw only lets 80/443 in on those interfaces (services.d/20-web.nft).
+    # Since chunk 15 (ADR-0008) port 80 only redirects: *.<DOMAIN> -> https, *.home.arpa -> the
+    # same name on <DOMAIN> (dynamic/redirects.yml).
+    address: ":80"
+    http:
+      middlewares:
+        - security-headers@file
+  websecure:
+    # Chunk 15: every route lives here. One wildcard certificate for the whole domain, so
+    # Certificate Transparency logs show *.<DOMAIN>, not the individual service names.
+    address: ":443"
+    http:
+      middlewares:
+        - security-headers@file
+      tls:
+        certResolver: le
+        domains:
+          - main: "jollyhome.party"
+            sans: ["*.jollyhome.party"]
+  public:
+    # Chunk 15.2 (ADR-0008): the internet's way in. HAProxy on vps01 passes TLS through untouched
+    # (SNI allow-list) and prepends the PROXY protocol header with the visitor's real IP.
+    # Only vps01 may send that header (trustedIPs); 20-web.nft only lets vps01 reach this port.
+    # A route is public only if it lists "public" in its entryPoints: join, auth (requests stays internal).
+    address: ":8443"
+    proxyProtocol:
+      trustedIPs: ["<ts-vps01>/32"]   # vps01 (Tailscale)
+    http:
+      middlewares:
+        - security-headers@file
+        - public-ratelimit@file
+      tls:
+        certResolver: le
+        domains:
+          - main: "jollyhome.party"
+            sans: ["*.jollyhome.party"]
+  ping:
+    address: "127.0.0.1:8082"     # healthcheck only, never reachable from outside
+
+ping:
+  entryPoint: ping
+
+# Let's Encrypt, DNS-01 on Cloudflare (chunk 15, ADR-0008). Nothing has to be reachable from the
+# internet. The token (CF_DNS_API_TOKEN, Zone -> DNS -> Edit on this zone only) is in .env, never
+# in Git. No e-mail address: Let's Encrypt no longer sends expiry mail, and it keeps personal data
+# out of the repo. The propagation check asks public resolvers: edge01's own CoreDNS answers
+# jollyhome.party internally (split horizon) and does not know the _acme-challenge records.
+certificatesResolvers:
+  le:
+    acme:
+      storage: /letsencrypt/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        resolvers:
+          - "1.1.1.1:53"
+          - "9.9.9.9:53"
+
+# No dashboard until admin authentication exists (Authentik, chunk 10). Matrix row 21, PRX-03.
+api:
+  dashboard: false
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+  # No Docker provider: Traefik gets no access to the Docker socket.
+
+log:
+  level: INFO
+
+accessLog:
+  format: json
+  fields:
+    defaultMode: keep
+    names:
+      # The path can carry secrets in query strings (e.g. Jellyfin's api_key=...). Host, method,
+      # router, status, size, duration and client IP are enough for troubleshooting.
+      RequestPath: drop
+      StartLocal: drop
+    headers:
+      defaultMode: drop

@@ -1,0 +1,108 @@
+# Jellyfin login through Authentik via LDAP (chunk 11, D-13).
+# Jellyfin uses the official LDAP Authentication plugin against an Authentik LDAP outpost. Since
+# 2026-12-08 browsers can also sign in with OIDC (jellyfin-oidc.yaml); LDAP stays for the apps.
+#
+#   Jellyfin --LDAP 3389 (Docker network "ldap", internal)--> ak-ldap outpost --HTTP--> authentik-server
+#
+# Every bind runs the flow below live (bind/search mode "direct"): a deactivated user, a user
+# outside hl-media or a wrong password fails at once. The Jellyfin service account
+# (svc-jellyfin-ldap) and its app-password token are data/secrets and are created in the admin
+# shell (runbook chunk 11), not here.
+version: 1
+metadata:
+  name: HomeLab - Jellyfin LDAP
+  labels:
+    blueprints.goauthentik.io/description: LDAP bind flow, provider, application and outpost for Jellyfin
+entries:
+  # --- Bind flow: username + password only. No MFA stage: LDAP clients (TV apps) can't answer it.
+  - model: authentik_flows.flow
+    id: flow-ldap-bind
+    identifiers: {slug: hl-ldap-bind}
+    attrs:
+      name: HomeLab LDAP bind (Jellyfin)
+      title: LDAP bind
+      designation: authentication
+      authentication: none
+
+  - model: authentik_stages_password.passwordstage
+    id: stage-ldap-password
+    identifiers: {name: hl-ldap-bind-password}
+    attrs:
+      backends:
+        - authentik.core.auth.InbuiltBackend    # people
+        - authentik.core.auth.TokenBackend      # the service account's app password
+      failed_attempts_before_cancel: 5
+
+  - model: authentik_stages_identification.identificationstage
+    id: stage-ldap-identification
+    identifiers: {name: hl-ldap-bind-identification}
+    attrs:
+      user_fields: [username]
+      password_stage: !KeyOf stage-ldap-password
+
+  - model: authentik_stages_user_login.userloginstage
+    id: stage-ldap-login
+    identifiers: {name: hl-ldap-bind-login}
+
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-ldap-bind, stage: !KeyOf stage-ldap-identification, order: 10}
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-ldap-bind, stage: !KeyOf stage-ldap-login, order: 100}
+
+  # --- Provider + application
+  - model: authentik_providers_ldap.ldapprovider
+    id: provider-ldap
+    identifiers: {name: jellyfin-ldap}
+    attrs:
+      base_dn: dc=ldap,dc=home,dc=arpa
+      authorization_flow: !KeyOf flow-ldap-bind
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+      bind_mode: direct
+      search_mode: direct
+      mfa_support: false
+
+  - model: authentik_core.application
+    id: app-jellyfin
+    identifiers: {slug: jellyfin}
+    attrs:
+      name: Jellyfin
+      provider: !KeyOf provider-ldap
+      meta_launch_url: https://jellyfin.jollyhome.party
+      meta_description: Films and series
+      policy_engine_mode: any
+
+  # Who may bind: hl-media. (The service account gets its own user binding in the admin shell.)
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-jellyfin
+      group: !Find [authentik_core.group, [name, hl-media]]
+      order: 10
+
+  # --- Seerr tile (chunk 14, D-17): a bookmark on the "My applications" page only, no provider.
+  # Seerr logs in with the Jellyfin account itself, so this tile grants nothing; it is bound to
+  # hl-media only so the tile shows for the people who can actually use it.
+  - model: authentik_core.application
+    id: app-seerr
+    identifiers: {slug: hl-requests}
+    attrs:
+      name: Requests (Seerr)
+      meta_launch_url: https://requests.jollyhome.party
+      meta_description: Request films and series (log in with your Jellyfin account)
+      policy_engine_mode: any
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-seerr
+      group: !Find [authentik_core.group, [name, hl-media]]
+      order: 10
+
+  # --- Outpost: deployed by hand as the "ak-ldap" container (no Docker socket / service connection).
+  - model: authentik_outposts.outpost
+    identifiers: {name: ldap-jellyfin}
+    attrs:
+      type: ldap
+      providers:
+        - !KeyOf provider-ldap
+      config:
+        authentik_host: http://authentik-server:9000/
+        log_level: info

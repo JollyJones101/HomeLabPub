@@ -1,0 +1,213 @@
+# Forward auth for the admin app, the world map (chunk 12, D-14) and the download UIs (chunk 14, D-17).
+#
+#   client -> Traefik (edge01) --forwardAuth--> authentik-server:9000/outpost.goauthentik.io/auth/traefik
+#                              --allowed------> backend (admin app on media01, map on game01)
+#
+# The embedded outpost (inside authentik-server) answers the forwardAuth calls; no extra outpost
+# container, no Docker socket. Each app is its own proxy provider in "forward_single" mode, picked
+# by the X-Forwarded-Host Traefik sends. The host names are fixed here (jollyhome.party, ADR-0008); a
+# domain change means editing external_host below.
+version: 1
+metadata:
+  name: HomeLab - forward auth (admin app, map, download UIs, public Jellyfin + Seerr)
+  labels:
+    blueprints.goauthentik.io/description: Proxy providers, applications, TOTP step-up and embedded outpost binding
+entries:
+  # --- TOTP step-up for the admin app: runs on every new admin-app session, even when the user
+  # already has an Authentik session. No TOTP device = denied (not "skip").
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: stage-admin-totp
+    identifiers: {name: hl-admin-totp-stepup}
+    attrs:
+      device_classes: [totp]
+      not_configured_action: deny
+      last_auth_threshold: seconds=0
+
+  - model: authentik_flows.flow
+    id: flow-admin-authz
+    identifiers: {slug: hl-admin-authorization}
+    attrs:
+      name: HomeLab admin app authorization (TOTP step-up)
+      title: Admin app - confirm with your authenticator code
+      designation: authorization
+      authentication: require_authenticated
+
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow-admin-authz, stage: !KeyOf stage-admin-totp, order: 10}
+
+  # --- Admin app: hl-admins + TOTP
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-admin
+    identifiers: {name: admin-forward-auth}
+    attrs:
+      mode: forward_single
+      external_host: https://admin.jollyhome.party
+      authorization_flow: !KeyOf flow-admin-authz
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=8
+      intercept_header_auth: false      # no Basic/Bearer shortcut past the login
+
+  - model: authentik_core.application
+    id: app-admin
+    identifiers: {slug: hl-admin}
+    attrs:
+      name: Admin app
+      provider: !KeyOf provider-admin
+      meta_launch_url: https://admin.jollyhome.party
+      meta_description: Lab admin page (hl-admins, TOTP)
+      policy_engine_mode: any
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-admin
+      group: !Find [authentik_core.group, [name, hl-admins]]
+      order: 10
+
+  # --- World map: hl-map-viewers only (admins add themselves to the group if they want it)
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-map
+    identifiers: {name: map-forward-auth}
+    attrs:
+      mode: forward_single
+      external_host: https://map.jollyhome.party
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=24
+      intercept_header_auth: false
+
+  - model: authentik_core.application
+    id: app-map
+    identifiers: {slug: hl-map}
+    attrs:
+      name: World map
+      provider: !KeyOf provider-map
+      meta_launch_url: https://map.jollyhome.party
+      meta_description: Map of the Minecraft world
+      policy_engine_mode: any
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf app-map
+      group: !Find [authentik_core.group, [name, hl-map-viewers]]
+      order: 10
+
+  # --- Download stack admin UIs (chunk 14, D-17): Radarr, Sonarr, Prowlarr, qBittorrent.
+  # Same rule as the admin app: hl-admins + TOTP step-up. The apps themselves run with their own
+  # login off ("External"), because nobody reaches them except through this check (backend_guard).
+  # Seerr (requests.*) is not here: it has its own Jellyfin login for the family (hl-media).
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-radarr
+    identifiers: {name: radarr-forward-auth}
+    attrs: &dl-provider
+      mode: forward_single
+      external_host: https://radarr.jollyhome.party
+      authorization_flow: !KeyOf flow-admin-authz
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=8
+      intercept_header_auth: false
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-sonarr
+    identifiers: {name: sonarr-forward-auth}
+    attrs:
+      <<: *dl-provider
+      external_host: https://sonarr.jollyhome.party
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-prowlarr
+    identifiers: {name: prowlarr-forward-auth}
+    attrs:
+      <<: *dl-provider
+      external_host: https://prowlarr.jollyhome.party
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-torrent
+    identifiers: {name: torrent-forward-auth}
+    attrs:
+      <<: *dl-provider
+      external_host: https://torrent.jollyhome.party
+
+  - model: authentik_core.application
+    id: app-radarr
+    identifiers: {slug: hl-radarr}
+    attrs: {name: Radarr (films), provider: !KeyOf provider-radarr, meta_launch_url: https://radarr.jollyhome.party, meta_description: Film downloads (hl-admins, TOTP), policy_engine_mode: any}
+  - model: authentik_core.application
+    id: app-sonarr
+    identifiers: {slug: hl-sonarr}
+    attrs: {name: Sonarr (series), provider: !KeyOf provider-sonarr, meta_launch_url: https://sonarr.jollyhome.party, meta_description: Series downloads (hl-admins, TOTP), policy_engine_mode: any}
+  - model: authentik_core.application
+    id: app-prowlarr
+    identifiers: {slug: hl-prowlarr}
+    attrs: {name: Prowlarr (indexers), provider: !KeyOf provider-prowlarr, meta_launch_url: https://prowlarr.jollyhome.party, meta_description: Indexer manager (hl-admins, TOTP), policy_engine_mode: any}
+  - model: authentik_core.application
+    id: app-torrent
+    identifiers: {slug: hl-torrent}
+    attrs: {name: qBittorrent, provider: !KeyOf provider-torrent, meta_launch_url: https://torrent.jollyhome.party, meta_description: Download client (hl-admins, TOTP), policy_engine_mode: any}
+
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-radarr, group: !Find [authentik_core.group, [name, hl-admins]], order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-sonarr, group: !Find [authentik_core.group, [name, hl-admins]], order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-prowlarr, group: !Find [authentik_core.group, [name, hl-admins]], order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-torrent, group: !Find [authentik_core.group, [name, hl-admins]], order: 10}
+
+  # --- Jellyfin from the internet (chunk 15.3, ADR-0008): hl-media only. Used only by the
+  # jellyfin-public router on Traefik's "public" entrypoint; at home and over Tailscale Jellyfin has
+  # no forward auth, so the TV and phone apps keep working. intercept_header_auth stays false:
+  # Jellyfin's own "Authorization: MediaBrowser ..." header must reach Jellyfin untouched.
+  # The application is hidden from the user's library (blank://blank): the "Jellyfin" tile of the
+  # LDAP application (jellyfin-ldap.yaml) already points to the same address.
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-jellyfin
+    identifiers: {name: jellyfin-forward-auth}
+    attrs:
+      mode: forward_single
+      external_host: https://jellyfin.jollyhome.party
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=24
+      intercept_header_auth: false
+  - model: authentik_core.application
+    id: app-jellyfin-web
+    identifiers: {slug: hl-jellyfin-web}
+    attrs: {name: Jellyfin (from outside), provider: !KeyOf provider-jellyfin, meta_launch_url: "blank://blank", meta_description: Gate in front of Jellyfin on the public entry (hl-media), policy_engine_mode: any}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-jellyfin-web, group: !Find [authentik_core.group, [name, hl-media]], order: 10}
+
+  # --- Seerr from the internet (admin, 2026-12-08): same gate as Jellyfin, hl-media only. Seerr's
+  # own login (the Jellyfin account) still follows; the Authentik gate means nobody without an
+  # hl-media account can try Jellyfin passwords through Seerr. Home/Tailscale: no gate, as before.
+  # Hidden: the "Requests (Seerr)" bookmark tile (jellyfin-ldap.yaml) already points here.
+  - model: authentik_providers_proxy.proxyprovider
+    id: provider-requests
+    identifiers: {name: requests-forward-auth}
+    attrs:
+      mode: forward_single
+      external_host: https://requests.jollyhome.party
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=24
+      intercept_header_auth: false
+  - model: authentik_core.application
+    id: app-requests-web
+    identifiers: {slug: hl-requests-web}
+    attrs: {name: Seerr (from outside), provider: !KeyOf provider-requests, meta_launch_url: "blank://blank", meta_description: Gate in front of Seerr on the public entry (hl-media), policy_engine_mode: any}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf app-requests-web, group: !Find [authentik_core.group, [name, hl-media]], order: 10}
+
+  # --- Embedded outpost serves all forward-auth providers (one list, in this file only: a second
+  # blueprint setting it would overwrite this one on every re-apply)
+  - model: authentik_outposts.outpost
+    identifiers: {managed: goauthentik.io/outposts/embedded}
+    attrs:
+      providers:
+        - !KeyOf provider-admin
+        - !KeyOf provider-map
+        - !KeyOf provider-radarr
+        - !KeyOf provider-sonarr
+        - !KeyOf provider-prowlarr
+        - !KeyOf provider-torrent
+        - !KeyOf provider-jellyfin
+        - !KeyOf provider-requests

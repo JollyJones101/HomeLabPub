@@ -1,0 +1,31 @@
+# map.<domain> -> static world map on game01 (chunk 12), behind Authentik forward auth: hl-map-viewers
+# (blueprint forward-auth.yaml). The map backend has no login of its own.
+#
+# Two routers on the same host:
+#   map-outpost  /outpost.goauthentik.io/*  -> Authentik (login callback, sign-out); must win, so
+#                                                 it gets a higher priority and no forward auth.
+#   map            everything else            -> strip-identity + authentik, then the backend.
+# Both on websecure (home, Tailscale) and public (internet through vps01, admin 2026-12-08): the same
+# Authentik gate (hl-map-viewers) on every path, so nobody reaches the map without a login.
+http:
+  routers:
+    map-outpost:
+      rule: 'Host(`map.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure, public]
+      service: authentik@file
+    map:
+      rule: 'Host(`map.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure, public]
+      middlewares: [strip-identity@file, authentik@file]
+      service: worldmap
+  services:
+    worldmap:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.23:8080"
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          timeout: 3s

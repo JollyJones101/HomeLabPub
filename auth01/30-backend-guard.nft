@@ -1,0 +1,13 @@
+# /etc/homelab/services.d/30-backend-guard.nft on auth01 (chunk 14, D-16). Same pattern as media01
+# (R-20, INC-01): Docker-published ports are DNATed and pass FORWARD, so this chain decides who
+# reaches a container. Per port, because two different clients are allowed:
+#   9000 Authentik server  <- edge01 only (Traefik: auth.* route and forward auth)
+#   3389 LDAP outpost      <- media01 only (Jellyfin's LDAP plugin)
+add chain inet vmfw backend_guard { type filter hook forward priority filter - 10; policy accept; }
+add rule inet vmfw backend_guard ct state established,related accept
+add rule inet vmfw backend_guard iifname { "eth0", "tailscale0" } ct status dnat ip saddr 10.27.0.21 tcp dport 9000 accept comment "Traefik on edge01"
+add rule inet vmfw backend_guard iifname { "eth0", "tailscale0" } ct status dnat ip saddr 10.27.0.22 tcp dport 3389 accept comment "Jellyfin on media01"
+add rule inet vmfw backend_guard iifname { "eth0", "tailscale0" } ct status dnat counter drop comment "backends only for their one client"
+# Backend down: reset instead of the input policy drop, so clients fail fast (INC-01).
+add rule inet vmfw services ip saddr 10.27.0.21 tcp dport 9000 reject with tcp reset comment "Authentik down: fail fast for Traefik"
+add rule inet vmfw services ip saddr 10.27.0.22 tcp dport 3389 reject with tcp reset comment "LDAP outpost down: fail fast for Jellyfin"

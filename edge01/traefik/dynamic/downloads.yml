@@ -1,0 +1,84 @@
+# Download stack admin UIs on media01 (chunk 14, D-17), each behind Authentik forward auth:
+# hl-admins + TOTP step-up (providers in auth01/authentik/blueprints/forward-auth.yaml).
+# Same two-router pattern as admin.yml: the /outpost.goauthentik.io/ path goes to Authentik with a
+# higher priority; everything else goes through strip-identity + authentik to the backend.
+#   radarr.*  -> :7878   sonarr.* -> :8989   prowlarr.* -> :9696   torrent.* -> qBittorrent :8090
+http:
+  routers:
+    radarr-outpost:
+      rule: 'Host(`radarr.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure]
+      service: authentik@file
+    radarr:
+      rule: 'Host(`radarr.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [strip-identity@file, authentik@file]
+      service: radarr
+    sonarr-outpost:
+      rule: 'Host(`sonarr.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure]
+      service: authentik@file
+    sonarr:
+      rule: 'Host(`sonarr.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [strip-identity@file, authentik@file]
+      service: sonarr
+    prowlarr-outpost:
+      rule: 'Host(`prowlarr.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure]
+      service: authentik@file
+    prowlarr:
+      rule: 'Host(`prowlarr.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [strip-identity@file, authentik@file]
+      service: prowlarr
+    torrent-outpost:
+      rule: 'Host(`torrent.{{ env "DOMAIN" }}`) && PathPrefix(`/outpost.goauthentik.io/`)'
+      priority: 200
+      entryPoints: [websecure]
+      service: authentik@file
+    torrent:
+      rule: 'Host(`torrent.{{ env "DOMAIN" }}`)'
+      priority: 100
+      entryPoints: [websecure]
+      middlewares: [strip-identity@file, authentik@file]
+      service: torrent
+  services:
+    radarr:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:7878"
+        healthCheck:
+          path: /ping
+          interval: 30s
+          timeout: 5s
+    sonarr:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:8989"
+        healthCheck:
+          path: /ping
+          interval: 30s
+          timeout: 5s
+    prowlarr:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:9696"
+        healthCheck:
+          path: /ping
+          interval: 30s
+          timeout: 5s
+    torrent:
+      loadBalancer:
+        servers:
+          - url: "http://10.27.0.22:8090"
+        healthCheck:
+          path: /api/v2/app/version
+          interval: 30s
+          timeout: 5s
