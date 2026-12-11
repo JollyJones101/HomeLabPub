@@ -111,7 +111,8 @@ sudo nft list table inet mcfwd       # counters per rule
 
 ## 6b. Public web entry (chunk 15.2, ADR-0008)
 
-Visitors reach `join` and `auth` (not `requests`: Seerr checks Jellyfin passwords) on `*.jollyhome.party` through the public IP of
+Visitors reach `join`, `auth` and the bare domain, and behind Authentik forward auth `jellyfin`,
+`requests` and `map` (15.3), on `*.jollyhome.party` through the public IP of
 `vps01`; HAProxy passes the TLS stream untouched over Tailscale to the `public` Traefik entrypoint
 on `edge01:8443` and prepends the visitor's IP (PROXY protocol v2). Files: [public-ingress/](public-ingress/).
 
@@ -170,16 +171,17 @@ sudo systemctl enable --now wg-quick@wg0
 Remove the node from the tailnet admin console, terminate the instance, delete the boot volume,
 VCN and the SSH key pair.
 
-## 8. Current state (2026-12-06)
+## 8. Current state (2026-12-06, updated 2026-12-08)
 
 | Item | State |
 |---|---|
 | OS | Ubuntu 24.04.5 LTS, aarch64, kernel 7.0.0-1020-oracle, fully upgraded, unattended-upgrades active |
 | Tailscale | 1.106.4, `vps01`, `tag:vps`, `--accept-dns=false`; old node `instance-20260616-1241` removed |
 | SSH | `10-hardening.conf`: `PermitRootLogin no`, no passwords, `AllowUsers ubuntu`; admin reaches it over Tailscale (`autogroup:admin → tag:vps:22`) |
-| Services | rpcbind disabled; public listeners: 22 (sshd) + Tailscale |
+| Services | rpcbind disabled; public listeners: 22 (sshd), Tailscale; since 2026-12-07 TCP 25565 (forward, section 6); since 2026-12-08 HAProxy 80/443 (6b), WireGuard UDP 51820 and peer port 51413 (6c) |
 | Firewall | Oracle iptables defaults (INPUT: established, ICMP, lo, 22, reject rest) + Tailscale's `ts-input`; since 2026-12-07 also nft table `inet mcfwd` (section 6); since 2026-12-08 HAProxy 80/443 (6b) and WireGuard `wg0` UDP 51820 (6c) |
 | SEC-01 outside | PASS — no lab port reachable, no lab node visible |
 
-Still to check by the admin: OCI security list ingress only `TCP 22` from the home public IP
-(section 2). Once Tailscale SSH has proven reliable, public 22 can be closed entirely.
+OCI security list ingress now: TCP 22, TCP 25565, TCP 80/443, UDP 51820, TCP/UDP 51413 (sections
+2, 6, 6b, 6c). Open point (sweep 2026-12-08): TCP 22 is still open to the internet (key-only);
+limit it to the home public IP or close it once Tailscale SSH has proven reliable.

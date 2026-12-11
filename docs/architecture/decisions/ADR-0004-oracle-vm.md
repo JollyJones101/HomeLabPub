@@ -27,6 +27,10 @@ of the assignment.
 access", `vps01` no longer counts: use a non-group tailnet device or a non-whitelisted account
 through the public IP (MC-04).
 
+**Update 2026-12-08:** `vps01` is now also the public web entry and the torrent exit
+([ADR-0008](ADR-0008-public-domain-and-vps-gateway.md)): extra grant `tag:vps → tag:edge:8443`;
+inbound from the internet adds TCP 80/443, UDP 51820 and TCP/UDP 51413.
+
 ## Consequences
 
 - One more machine to patch and offboard; it is in the risk register (R-09, R-11).

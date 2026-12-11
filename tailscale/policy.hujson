@@ -20,7 +20,7 @@
 	"tagOwners": {
 		"tag:pve":   ["autogroup:admin"], // Proxmox host (laptop)
 		"tag:edge":  ["autogroup:admin"], // edge01: Traefik + DNS
-		"tag:media": ["autogroup:admin"], // media01: Jellyfin, Authentik, admin app, join page
+		"tag:media": ["autogroup:admin"], // media01: Jellyfin, Seerr + download stack, admin app, join page (Authentik moved to auth01, D-16; auth01 has no Tailscale)
 		"tag:game":  ["autogroup:admin"], // game01: Minecraft + world map
 		"tag:vps":   ["autogroup:admin"], // Oracle VM: outside test node, public Minecraft + web entry
 	},
@@ -42,7 +42,8 @@
 
 		// Public web entry (chunk 15.2, ADR-0008): HAProxy on vps01 passes TLS through to the
 		// "public" Traefik entrypoint on edge01 (8443, PROXY protocol). Only that port; the
-		// public entrypoint has routes for join and auth only.
+		// public entrypoint has routes only for the public names (join, auth, bare domain; jellyfin,
+		// requests and map behind Authentik).
 		{"src": ["tag:vps"], "dst": ["tag:edge"], "ip": ["tcp:8443"]},
 
 		// Admins: SSH to all lab nodes, Proxmox web UI on the host.

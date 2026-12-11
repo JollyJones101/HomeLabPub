@@ -68,7 +68,7 @@ public Jellyfin login protected by a brute-force block):
   goes without Jellyfin; accepted by the admin. Not chosen: letting app requests or the home public
   IP skip Authentik (anyone could fake the header; the laptop travels, so "home IP" would mean any
   network it is on).
-- Still before going public:
+- Planned before going public (Jellyfin went public first, by admin decision; both done 2026-12-08):
   - R-40: the local `Admin` is not used for watching; every person uses their own LDAP account.
   - R-30: offboarding disables the Authentik user (this ends public access at once) and also ends
     existing Jellyfin sessions on home devices (procedure + check).

@@ -33,7 +33,8 @@ entryPoints:
     # Chunk 15.2 (ADR-0008): the internet's way in. HAProxy on vps01 passes TLS through untouched
     # (SNI allow-list) and prepends the PROXY protocol header with the visitor's real IP.
     # Only vps01 may send that header (trustedIPs); 20-web.nft only lets vps01 reach this port.
-    # A route is public only if it lists "public" in its entryPoints: join, auth (requests stays internal).
+    # A route is public only if it lists "public" in its entryPoints: join, auth, the bare domain
+    # (redirect) and, behind Authentik forward auth, jellyfin, requests and map (15.2-15.3).
     address: ":8443"
     proxyProtocol:
       trustedIPs: ["<ts-vps01>/32"]   # vps01 (Tailscale)
