@@ -177,8 +177,8 @@ gets a new outer IP and the UI is still reachable over Tailscale.
 
 ## 11 — Jellyfin login via Authentik (LDAP) + lifecycle
 
-The SSO/OIDC plugin does not load on Jellyfin 12 (built for 10.11 / .NET 9), so Jellyfin logs in
-through an Authentik **LDAP outpost** instead (D-13).
+The SSO/OIDC plugin did not load on Jellyfin 12 at first (built for 10.11 / .NET 9), so Jellyfin logs in
+through an Authentik **LDAP outpost** (D-13). Since 2026-12-08 browsers can also use OIDC single sign-on; the apps stay on LDAP.
 
 - [x] Authentik LDAP provider + bind flow (password only), application `jellyfin` bound to `hl-media`
 - [x] LDAP outpost `ak-ldap` as its own container (UID 25902), only on the internal `ldap` network
@@ -188,6 +188,7 @@ through an Authentik **LDAP outpost** instead (D-13).
 - [x] Test login, wrong password, player/pending/unknown user, deactivation and group removal with a new **and** an existing session, logout, IdP/outpost down
 - [x] Admin: log in from a family device over Tailscale (phone, 2026-12-07 — but as the local `Admin`, R-40)
 - [ ] Admin: play the test file as an LDAP user (`hl-media`)
+- [x] Browser single sign-on through Authentik (OIDC, SSO-Auth plugin `6.4.0.0`, Jellyfin 12 build) next to LDAP — live 2026-12-08 (runbook 11.5)
 
 **Done-check:** `VPN-01`, `JEL-01`, `JEL-02`, `VPN-04`, `IAM-06`.
 

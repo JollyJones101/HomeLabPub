@@ -59,7 +59,8 @@ public Jellyfin login protected by a brute-force block):
   keep working there.
 - Accepted limits: from outside only the **web browser** works. The Jellyfin apps and casting
   (Chromecast) cannot pass a login page; outside the house they need Tailscale. Browser users log in
-  twice (Authentik, then Jellyfin); an SSO plugin is a possible later step, not part of 15.3.
+  twice (Authentik, then Jellyfin). Since 2026-12-08 the SSO-Auth plugin (OIDC against Authentik,
+  D-13) lets them sign in to Jellyfin with their Authentik session instead of a second password.
 - Found after going public (2026-12-08): this also applies **at home**. Home devices ask the home
   router, which now returns the public record, so they take the public path through Authentik too.
   The apps work only with Tailscale on (Split DNS → `edge01`, no Authentik) or with the device's DNS
